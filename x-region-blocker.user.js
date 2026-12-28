@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         X Region Blocker
 // @namespace    azuwan.x-region-blocker
-// @version      1.9.0
+// @version      1.10.0
 // @description  Hide tweets on X.com from accounts based in regions you choose, and optionally block/mute those accounts on X itself so they're gone in the X app too.
 // @match        https://x.com/*
 // @match        https://twitter.com/*
@@ -40,6 +40,7 @@
     quietFrom: '00:00',
     quietTo: '07:00',
     dailyCap: 50,           // max mutes/blocks per day
+    actGap: 8,              // seconds between mutes/blocks
   };
   let S = Object.assign({}, DEFAULTS, readJSON(K.settings, {}));
   let cache = readJSON(K.cache, {});            // handle -> { c, t }
@@ -236,7 +237,7 @@
   /* ================= Auto mute / block on X itself ================= */
   const actQueue = [];
   let acting = false;
-  const ACT_GAP_MS = 8000;        // at most one action every 8 s
+  const actGapMs = () => Math.max(3, Math.min(60, S.actGap || 8)) * 1000;  // set in the panel
   const capNow = () => Math.max(1, Math.min(100, S.dailyCap || 50));  // per-day limit, set in the panel
   const actsToday = () => Object.values(acted).filter(x => now() - x.t < 864e5).length;
 
@@ -273,7 +274,7 @@
         }
       } catch (e) { status.actLast = `Couldn't ${kind} @${h}`; }
       updateStatus();
-      await sleep(ACT_GAP_MS);
+      await sleep(actGapMs() * (0.8 + Math.random() * 0.4));  // ±20% so it isn't perfectly regular
     }
     acting = false;
   }
@@ -673,7 +674,7 @@
       <label><input type="radio" name="xrb-act" value="off"> Off</label>
       <label><input type="radio" name="xrb-act" value="mute"> Mute matching accounts</label>
       <label><input type="radio" name="xrb-act" value="block"> Block matching accounts</label>
-      <div class="warn">Mute: you stop seeing them; they aren't told. Block: they also can't see or reply to you. Accounts you follow are never touched. Max 1 every 8 s, and the daily limit below, so X doesn't flag your account.</div>
+      <div class="warn">Mute: you stop seeing them; they aren't told. Block: they also can't see or reply to you. Accounts you follow are never touched. Paced by the gap and daily limit below, so X doesn't flag your account.</div>
       <small>Muted/blocked by this script:</small>
       <div id="xrb-acted"></div>
       <div class="row"><button class="primary" id="xrb-list-open">Open muted list tab</button><button id="xrb-undo">Undo all</button></div>
@@ -683,6 +684,7 @@
       <label>Every <input type="text" id="xrb-uamin" style="width:50px;margin:0" inputmode="numeric"> min, scroll <input type="text" id="xrb-uasteps" style="width:45px;margin:0" inputmode="numeric"> screens</label>
       <small>Keep this tab open on Home in its own window (not minimised) and stop the computer from sleeping. Turn on Mute or Block above, otherwise it only hides tweets in this tab.</small>
       <label><input type="checkbox" id="xrb-qon"> Quiet hours: no runs from <input type="text" id="xrb-qfrom" style="width:52px;margin:0" placeholder="00:00"> to <input type="text" id="xrb-qto" style="width:52px;margin:0" placeholder="07:00"></label>
+      <label>Seconds between mutes/blocks: <input type="text" id="xrb-gap" style="width:45px;margin:0" inputmode="numeric"> <small style="display:inline">(3–60)</small></label>
       <label>Max mutes/blocks per day: <input type="text" id="xrb-cap" style="width:45px;margin:0" inputmode="numeric"> <small style="display:inline">(1–100)</small></label>
 
       <h4>Backup &amp; sync</h4>
@@ -722,6 +724,7 @@
       $('#xrb-qfrom').value = S.quietFrom;
       $('#xrb-qto').value = S.quietTo;
       $('#xrb-cap').value = S.dailyCap;
+      $('#xrb-gap').value = S.actGap;
       updateStatus(); fillActed();
     };
     // --- Draggable button: drag to move, tap to open. Position is remembered. ---
@@ -781,6 +784,7 @@
       if (toMin($('#xrb-qfrom').value) !== null) S.quietFrom = $('#xrb-qfrom').value.trim().padStart(5, '0');
       if (toMin($('#xrb-qto').value) !== null) S.quietTo = $('#xrb-qto').value.trim().padStart(5, '0');
       S.dailyCap = Math.max(1, Math.min(100, parseInt($('#xrb-cap').value, 10) || 50));
+      S.actGap = Math.max(3, Math.min(60, parseInt($('#xrb-gap').value, 10) || 8));
       const wantUA = $('#xrb-ua').checked;
       if (wantUA && !S.unattended && S.action === 'off' &&
           !confirm('Mute/Block is off, so unattended mode will only hide tweets in this tab — nothing changes in the X app. Turn it on anyway?')) {
